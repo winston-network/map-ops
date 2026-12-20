@@ -168,8 +168,12 @@
   </div>
   <button id="draw-btn" class="primary" onclick="toggleDrawMode()">+ Draw New Polygon</button>
   <button id="export-btn" onclick="exportData()">⇩ Export GeoJSON</button>
+  <button id="import-btn" onclick="importData()">⇧ Import GeoJSON</button>
+  <button id="reset-btn" onclick="resetState()">↺ Reset to original</button>
   <div class="counts" id="counts">—</div>
+  <div class="counts" id="autosave-info" style="color:#3fb950">—</div>
 </div>
+<input type="file" id="file-input" accept=".geojson,.json,application/geo+json,application/json" style="display:none" onchange="handleImportFile(event)" />
 
 <div id="legend" class="panel open">
   <div class="lgd-header" onclick="document.getElementById('legend').classList.toggle('open')">
@@ -265,19 +269,93 @@ function isHiddenInApp(props) {
   return !hasStat && !inAllowList;
 }
 
-// Working copy — we mutate this, and export it when the user clicks Export.
-// __state values: 'existing' | 'hidden' | 'modified' | 'new'. 'hidden' means the polygon
-// exists in the data file but the app's filter currently drops it (null stats + not in allow-list).
-let state = {
-  features: INITIAL_DATA.features.map(f => ({
-    ...f,
-    properties: {
-      ...f.properties,
-      __state: isHiddenInApp(f.properties) ? 'hidden' : 'existing'
+// ---------- AUTOSAVE / PERSISTENCE ----------
+// Edits are kept in memory. Every change is mirrored to localStorage so a tab-close,
+// crash, or refresh doesn't lose work. A beforeunload warning catches the common case
+// of closing before an export.
+const STORAGE_KEY = 'polygon-editor-state-v1';
+let lastSavedAt = null;
+let isDirty = false;         // true until the user Exports (a true checkpoint)
+let hasEditsVsOriginal = false; // tracks "any divergence from INITIAL_DATA" for save gating
+
+function freshState() {
+  return {
+    features: INITIAL_DATA.features.map(f => ({
+      ...f,
+      properties: {
+        ...f.properties,
+        __state: isHiddenInApp(f.properties) ? 'hidden' : 'existing'
+      }
+    })),
+    nextNewId: -1
+  };
+}
+
+function loadFromStorage() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.features)) return null;
+    return parsed;
+  } catch (e) { return null; }
+}
+
+function saveToStorage() {
+  try {
+    const payload = {
+      features: state.features,
+      nextNewId: state.nextNewId,
+      savedAt: Date.now()
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    lastSavedAt = payload.savedAt;
+    hasEditsVsOriginal = true;
+    isDirty = true;
+    updateAutosaveInfo();
+  } catch (e) { console.warn('autosave failed:', e); }
+}
+
+function updateAutosaveInfo() {
+  const el = document.getElementById('autosave-info');
+  if (!el) return;
+  if (!lastSavedAt) { el.textContent = '—'; el.style.color = 'var(--muted)'; return; }
+  const t = new Date(lastSavedAt);
+  const hh = String(t.getHours()).padStart(2,'0');
+  const mm = String(t.getMinutes()).padStart(2,'0');
+  el.textContent = isDirty ? `● Autosaved ${hh}:${mm} · not exported` : `✓ Exported ${hh}:${mm}`;
+  el.style.color = isDirty ? '#d29922' : '#3fb950';
+}
+
+// Hydrate state: restore from localStorage if the user says yes, else fresh
+let state;
+(function hydrate() {
+  const saved = loadFromStorage();
+  if (saved) {
+    const t = new Date(saved.savedAt);
+    const msg = `Found autosaved work from ${t.toLocaleString()}.\n\n` +
+                `OK — resume where you left off.\n` +
+                `Cancel — discard it and start fresh from the original 150 polygons.`;
+    if (confirm(msg)) {
+      state = { features: saved.features, nextNewId: saved.nextNewId };
+      lastSavedAt = saved.savedAt;
+      hasEditsVsOriginal = true;
+      isDirty = true;
+      return;
     }
-  })),
-  nextNewId: -1
-};
+    localStorage.removeItem(STORAGE_KEY);
+  }
+  state = freshState();
+})();
+
+// Warn before close if there are unexported edits
+window.addEventListener('beforeunload', (e) => {
+  if (isDirty) {
+    e.preventDefault();
+    e.returnValue = 'You have unsaved changes. Export GeoJSON before closing or they will be lost.';
+    return e.returnValue;
+  }
+});
 
 // Mapbox Draw uses its own feature IDs (UUIDs) — we track draw-id → xid mapping so edits can be routed back.
 const drawIdToXid = new Map();
@@ -373,6 +451,16 @@ function addPolygonLayers() {
 map.on('load', () => {
   addPolygonLayers();
   updateCounts();
+  updateAutosaveInfo();
+
+  // Clicking empty map while an edit dialog is open = cancel. This closes the dialog,
+  // restores the feature from snapshot, and clears the draw-layer copy. Prevents the
+  // "polygon changes color because it's stuck in draw's render" bug.
+  map.on('click', (e) => {
+    if (currentEditXid === null) return;
+    const hits = map.queryRenderedFeatures(e.point, { layers: ['polygons-fill'] });
+    if (hits.length === 0) closeDialog();
+  });
 });
 
 function setBasemap(which) {
@@ -493,9 +581,14 @@ map.on('draw.create', (e) => {
 let currentEditXid = null;
 let currentEditIsNew = false;
 let currentDrawId = null; // mapbox-gl-draw's id when editing a boundary
+let currentEditSnapshot = null; // deep-cloned feature before editing — restored on cancel
 
 function onPolygonClick(e) {
   if (drawing) return;
+  // If a dialog is already open for another polygon, treat this click as a cancel
+  // of the previous edit so we don't leave stale state lying around.
+  if (currentEditXid !== null) closeDialog();
+
   const f = e.features[0];
   const xid = f.properties.xid;
   const feature = state.features.find(x => x.properties.xid === xid);
@@ -503,6 +596,9 @@ function onPolygonClick(e) {
 
   currentEditXid = xid;
   currentEditIsNew = (feature.properties.__state === 'new');
+  // Deep-clone the CURRENT feature (preserving any prior modified/new state)
+  // so cancel restores exactly what was there, not what was there months ago.
+  currentEditSnapshot = JSON.parse(JSON.stringify(feature));
 
   // Move the feature into mapbox-gl-draw so the user can edit its vertices
   const dfeature = {
@@ -523,6 +619,14 @@ function onPolygonClick(e) {
 }
 
 function openDialog(props) {
+  const dlg = document.getElementById('metadata-dialog');
+  // Reset position to default (bottom-right) each time. Any prior drag could have
+  // left the dialog off-screen or under the controls panel — this keeps it reachable.
+  dlg.style.left = 'auto';
+  dlg.style.top = 'auto';
+  dlg.style.right = '16px';
+  dlg.style.bottom = '16px';
+
   document.getElementById('dlg-title').textContent = currentEditIsNew ? 'New Polygon' : `Edit: ${props.name || '(unnamed)'}`;
   document.getElementById('dlg-hint').textContent = currentEditIsNew
     ? 'Fill in what you know. You can still drag vertices on the map while this is open.'
@@ -536,30 +640,21 @@ function openDialog(props) {
   document.getElementById('f-return').value = props.return_int || '';
   document.getElementById('f-notes').value  = props.notes || '';
   document.getElementById('btn-delete').style.display = currentEditIsNew ? 'inline-block' : 'inline-block';
-  document.getElementById('metadata-dialog').show();  // non-modal — map stays interactive
+  dlg.show();  // non-modal — map stays interactive
 }
 
 function closeDialog() {
-  // If the user cancels on a NEW polygon, discard it.
-  // If they cancel on an existing-polygon edit, restore the original feature without the draw layer edits.
+  // Remove any draw-layer copy so the map doesn't hold a stale edit handle
   if (currentDrawId) {
-    const editedGeom = draw.get(currentDrawId);
-    draw.delete(currentDrawId);
-    if (!currentEditIsNew && editedGeom) {
-      // Put the original back (we removed it when opening) — preserve its hidden-vs-existing state
-      const originalFeature = INITIAL_DATA.features.find(f => f.properties.xid === currentEditXid);
-      if (originalFeature) {
-        state.features.push({
-          ...originalFeature,
-          properties: {
-            ...originalFeature.properties,
-            __state: isHiddenInApp(originalFeature.properties) ? 'hidden' : 'existing'
-          }
-        });
-      }
-    }
+    try { draw.delete(currentDrawId); } catch (_) {}
     currentDrawId = null;
   }
+  // Restore the EXACT pre-edit snapshot (preserves whatever state it had —
+  // 'existing' / 'hidden' / 'modified' / 'new' — not just INITIAL_DATA's state).
+  if (!currentEditIsNew && currentEditSnapshot) {
+    state.features.push(currentEditSnapshot);
+  }
+  currentEditSnapshot = null;
   currentEditXid = null;
   currentEditIsNew = false;
   document.getElementById('metadata-dialog').close();
@@ -619,9 +714,11 @@ function saveMetadata() {
   };
 
   state.features.push(feature);
+  currentEditSnapshot = null;
   currentEditXid = null; currentEditIsNew = false;
   document.getElementById('metadata-dialog').close();
   refreshMap();
+  saveToStorage();
   toast(stateLabel === 'new' ? 'New polygon saved' : stateLabel === 'modified' ? 'Changes saved' : 'No changes');
 }
 
@@ -632,21 +729,21 @@ function deleteCurrent() {
   if (currentDrawId) { draw.delete(currentDrawId); currentDrawId = null; }
   // The feature was already removed from state when editing began; just don't put it back.
   // For new polygons, there's nothing to remove — draw-delete already handled it.
+  currentEditSnapshot = null;
   currentEditXid = null; currentEditIsNew = false;
   document.getElementById('metadata-dialog').close();
   refreshMap();
+  saveToStorage();
   toast('Deleted');
 }
 
-// ---------- EXPORT ----------
+// ---------- EXPORT / IMPORT / RESET ----------
 function exportData() {
-  // Strip __state before export so Barry's data is clean
+  // Keep __state in the export — round-trips cleanly through Import so the friend
+  // can resume on a new machine. Barry's merge script ignores __state on its side.
   const out = {
     type: 'FeatureCollection',
-    features: state.features.map(f => {
-      const { __state, ...rest } = f.properties;
-      return { ...f, properties: rest };
-    })
+    features: state.features.map(f => ({ ...f, properties: { ...f.properties } }))
   };
   const blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/geo+json' });
   const url = URL.createObjectURL(blob);
@@ -656,7 +753,62 @@ function exportData() {
   a.download = `avy_paths_edited_${date}.geojson`;
   a.click();
   URL.revokeObjectURL(url);
-  toast('Exported — email the file to Barry');
+  // Export is the user's "I saved a real checkpoint" moment — mark clean
+  isDirty = false;
+  updateAutosaveInfo();
+  toast('Exported — safe to close. Email the file to Barry.');
+}
+
+function importData() {
+  if (isDirty && !confirm('You have unexported edits. Importing will replace them. Continue?')) return;
+  document.getElementById('file-input').click();
+}
+
+function handleImportFile(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try {
+      const data = JSON.parse(e.target.result);
+      if (!data || !Array.isArray(data.features)) {
+        alert('That file does not look like a GeoJSON FeatureCollection.');
+        return;
+      }
+      // Hydrate state. Infer __state if the file was a clean export (no __state).
+      const features = data.features.map(f => {
+        const props = { ...(f.properties || {}) };
+        if (!props.__state) {
+          props.__state = isHiddenInApp(props) ? 'hidden' : 'existing';
+        }
+        return { type: 'Feature', geometry: f.geometry, properties: props };
+      });
+      // Recompute nextNewId from any negative xids in the file
+      const minXid = features.reduce((m, f) => Math.min(m, f.properties.xid || 0), 0);
+      state.features = features;
+      state.nextNewId = Math.min(-1, minXid - 1);
+      refreshMap();
+      saveToStorage();
+      toast(`Imported ${features.length} features`);
+    } catch (err) {
+      alert('Failed to parse file: ' + err.message);
+    }
+  };
+  reader.readAsText(file);
+  // Reset the input so re-importing the same file re-fires change
+  event.target.value = '';
+}
+
+function resetState() {
+  if (!confirm('Discard ALL edits and reload the original 150 polygons?\n\nThis clears autosave too.')) return;
+  localStorage.removeItem(STORAGE_KEY);
+  state = freshState();
+  lastSavedAt = null;
+  isDirty = false;
+  hasEditsVsOriginal = false;
+  refreshMap();
+  updateAutosaveInfo();
+  toast('Reset to original');
 }
 
 // ---------- UI helpers ----------
@@ -669,10 +821,14 @@ function toast(msg) {
   toastTimer = setTimeout(() => el.classList.remove('show'), 2500);
 }
 
-// Close dialog on Escape without saving
-document.getElementById('metadata-dialog').addEventListener('cancel', (e) => {
-  e.preventDefault();
-  closeDialog();
+// Close dialog on Escape without saving (non-modal dialogs don't fire 'cancel' on Escape,
+// so handle it via keydown at the document level).
+document.addEventListener('keydown', (e) => {
+  const dlg = document.getElementById('metadata-dialog');
+  if (e.key === 'Escape' && dlg.open) {
+    e.preventDefault();
+    closeDialog();
+  }
 });
 
 // Make the metadata dialog draggable by its header.
