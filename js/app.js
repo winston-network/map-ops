@@ -88,13 +88,19 @@ const App = (function() {
                 fillOpacity: 0.3,
                 lineOpacity: 0.8,
                 lineWidth: 2,
-                // Show any feature that has a name (even without stats). Only hide
-                // the ~20 truly blank polygons (no name AND no stats) that are
-                // leftover raw data fragments. Simple, data-driven, no allow-list.
-                polygonFilter: ['all',
-                    ['has', 'name'],
-                    ['!=', ['get', 'name'], null],
-                    ['!=', ['get', 'name'], '']
+                // Hide features with all avy metadata fields null, UNLESS the feature
+                // has `show: true` on its properties. Data-driven — add
+                // `"show": true` to any feature in relevant_polygons.geojson to
+                // force it visible without stats. Fill in stats via the polygon
+                // editor to unhide a polygon permanently.
+                polygonFilter: ['any',
+                    ['!=', ['get', 'starting_1'], null],
+                    ['!=', ['get', 'starting_z'], null],
+                    ['!=', ['get', 'vertical_f'], null],
+                    ['!=', ['get', 'distance_t'], null],
+                    ['!=', ['get', 'size_of_sl'], null],
+                    ['!=', ['get', 'return_int'], null],
+                    ['==', ['get', 'show'], true]
                 ]
             },
             'UDOT_Gates': { color: '#f59e0b', name: 'Gates', iconImage: 'gate-icon', iconSrc: 'images/icons/New_Gates.png', iconSize: 0.57, iconAnchor: 'bottom' },

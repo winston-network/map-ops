@@ -517,13 +517,18 @@ export const mapHtml = `
       } else {
         map.addSource('avy-paths', { type: 'geojson', data: avyPathsData });
 
-        // Show any feature that has a name (even without stats). Only hide
-        // the ~20 truly blank polygons (no name AND no stats) that are leftover
-        // raw data fragments. Mirrors web (js/app.js).
-        const polygonFilter = ['all',
-          ['has', 'name'],
-          ['!=', ['get', 'name'], null],
-          ['!=', ['get', 'name'], '']
+        // Hide features with all stat fields null, UNLESS the feature has
+        // `show: true` on its properties. Mirrors web (js/app.js). Add
+        // `"show": true` on a per-feature basis in relevant_polygons.json to
+        // force visibility without stats.
+        const polygonFilter = ['any',
+          ['!=', ['get', 'starting_1'], null],
+          ['!=', ['get', 'starting_z'], null],
+          ['!=', ['get', 'vertical_f'], null],
+          ['!=', ['get', 'distance_t'], null],
+          ['!=', ['get', 'size_of_sl'], null],
+          ['!=', ['get', 'return_int'], null],
+          ['==', ['get', 'show'], true]
         ];
 
         map.addLayer({
