@@ -33970,8 +33970,7 @@
         "distance_t": null,
         "starting_1": null,
         "Shape__Are": 52882.88,
-        "Shape__Len": 1814.51564839,
-        "show": true
+        "Shape__Len": 1814.51564839
       },
       "geometry": {
         "type": "MultiPolygon",
@@ -58535,8 +58534,7 @@
         "distance_t": null,
         "starting_1": null,
         "Shape__Are": 80008.2915414,
-        "Shape__Len": 2131.68314472,
-        "show": true
+        "Shape__Len": 2131.68314472
       },
       "geometry": {
         "type": "MultiPolygon",
@@ -58724,8 +58722,7 @@
         "distance_t": null,
         "starting_1": null,
         "Shape__Are": 63770.7122742,
-        "Shape__Len": 2099.63141407,
-        "show": true
+        "Shape__Len": 2099.63141407
       },
       "geometry": {
         "type": "MultiPolygon",
@@ -58889,8 +58886,7 @@
         "distance_t": null,
         "starting_1": null,
         "Shape__Are": 200675.243749,
-        "Shape__Len": 5824.11914873,
-        "show": true
+        "Shape__Len": 5824.11914873
       },
       "geometry": {
         "type": "MultiPolygon",
@@ -59910,8 +59906,7 @@
         "distance_t": null,
         "starting_1": null,
         "Shape__Are": 1565988.02852,
-        "Shape__Len": 9829.3602861,
-        "show": true
+        "Shape__Len": 9829.3602861
       },
       "geometry": {
         "type": "MultiPolygon",
@@ -61675,8 +61670,7 @@
         "distance_t": null,
         "starting_1": null,
         "Shape__Are": 102087.731462,
-        "Shape__Len": 2143.07114118,
-        "show": true
+        "Shape__Len": 2143.07114118
       },
       "geometry": {
         "type": "MultiPolygon",
@@ -62508,8 +62502,7 @@
         "distance_t": null,
         "starting_1": null,
         "Shape__Are": 129946.073108,
-        "Shape__Len": 2456.11221474,
-        "show": true
+        "Shape__Len": 2456.11221474
       },
       "geometry": {
         "type": "MultiPolygon",
@@ -67189,8 +67182,7 @@
         "distance_t": null,
         "starting_1": null,
         "Shape__Are": 147525.787525,
-        "Shape__Len": 2155.35717531,
-        "show": true
+        "Shape__Len": 2155.35717531
       },
       "geometry": {
         "type": "MultiPolygon",
@@ -67382,8 +67374,7 @@
         "distance_t": null,
         "starting_1": null,
         "Shape__Are": 200514.544151,
-        "Shape__Len": 2375.9342782,
-        "show": true
+        "Shape__Len": 2375.9342782
       },
       "geometry": {
         "type": "MultiPolygon",
@@ -67903,8 +67894,7 @@
         "distance_t": null,
         "starting_1": null,
         "Shape__Are": 18994.2282175,
-        "Shape__Len": 909.382265409,
-        "show": true
+        "Shape__Len": 909.382265409
       },
       "geometry": {
         "type": "MultiPolygon",
@@ -68008,8 +67998,7 @@
         "distance_t": null,
         "starting_1": null,
         "Shape__Are": 1975708.95088,
-        "Shape__Len": 13678.2521689,
-        "show": true
+        "Shape__Len": 13678.2521689
       },
       "geometry": {
         "type": "MultiPolygon",
@@ -69091,8 +69080,7 @@
         "vertical_f": null,
         "distance_t": null,
         "return_int": null,
-        "notes": null,
-        "show": true
+        "notes": null
       }
     }
   ]
