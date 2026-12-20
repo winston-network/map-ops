@@ -517,8 +517,10 @@ export const mapHtml = `
       } else {
         map.addSource('avy-paths', { type: 'geojson', data: avyPathsData });
 
-        // Hide features with all stat fields null, except for 9 named Provo-area
-        // paths that lack stats but should still render. Matches web (js/app.js).
+        // Hide features with all stat fields null, UNLESS the feature has
+        // `show: true` on its properties. Data-driven — mirrors web (js/app.js).
+        // To force a stat-less polygon visible, add `"show": true` to its
+        // properties in relevant_polygons.{geojson,json}.
         const polygonFilter = ['any',
           ['!=', ['get', 'starting_1'], null],
           ['!=', ['get', 'starting_z'], null],
@@ -526,11 +528,7 @@ export const mapHtml = `
           ['!=', ['get', 'distance_t'], null],
           ['!=', ['get', 'size_of_sl'], null],
           ['!=', ['get', 'return_int'], null],
-          ['in', ['get', 'name'], ['literal', [
-            'ACORN', 'ALLDRED DRAW', 'BRIDAL VEIL', 'CASCADE CHUTES',
-            'COUNTY LINE', 'DAVIS CANYON', 'DEER CREEK CUT',
-            'LOWER DEER CREEK', 'UPPER DEER CREEK'
-          ]]]
+          ['==', ['get', 'show'], true]
         ];
 
         map.addLayer({

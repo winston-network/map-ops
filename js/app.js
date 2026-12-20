@@ -88,9 +88,11 @@ const App = (function() {
                 fillOpacity: 0.3,
                 lineOpacity: 0.8,
                 lineWidth: 2,
-                // Hide features with all avy metadata fields null, except for a
-                // named allow-list of Provo-area paths that lack stats but should
-                // still render. Toggle off by setting to null; source data untouched.
+                // Hide features with all avy metadata fields null, UNLESS the feature
+                // has `show: true` set on its properties. Data-driven — add
+                // `"show": true` on any feature in relevant_polygons.geojson to
+                // force it visible without stats. Previously this used a hard-coded
+                // name allow-list; now it's a per-feature flag.
                 polygonFilter: ['any',
                     ['!=', ['get', 'starting_1'], null],
                     ['!=', ['get', 'starting_z'], null],
@@ -98,11 +100,7 @@ const App = (function() {
                     ['!=', ['get', 'distance_t'], null],
                     ['!=', ['get', 'size_of_sl'], null],
                     ['!=', ['get', 'return_int'], null],
-                    ['in', ['get', 'name'], ['literal', [
-                        'ACORN', 'ALLDRED DRAW', 'BRIDAL VEIL', 'CASCADE CHUTES',
-                        'COUNTY LINE', 'DAVIS CANYON', 'DEER CREEK CUT',
-                        'LOWER DEER CREEK', 'UPPER DEER CREEK'
-                    ]]]
+                    ['==', ['get', 'show'], true]
                 ]
             },
             'UDOT_Gates': { color: '#f59e0b', name: 'Gates', iconImage: 'gate-icon', iconSrc: 'images/icons/New_Gates.png', iconSize: 0.57, iconAnchor: 'bottom' },
