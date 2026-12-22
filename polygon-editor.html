@@ -426,6 +426,7 @@ function addPolygonLayers() {
   });
   map.addLayer({
     id: 'polygons-line', type: 'line', source: 'polygons',
+    filter: ['!=', ['get', '__state'], 'hidden'],
     paint: {
       'line-color': ['match', ['get', '__state'],
         'hidden',   '#c9d1d9',
@@ -434,16 +435,21 @@ function addPolygonLayers() {
         /* existing */ '#ff5fb4'
       ],
       'line-width': 1.8,
-      'line-opacity': 1,
-      'line-dasharray': ['match', ['get', '__state'],
-        'hidden', ['literal', [2, 2]],
-        ['literal', [1]]
-      ]
+      'line-opacity': 1
     }
+  });
+  // Hidden-in-app polygons get a dashed outline. This has to be its own layer:
+  // line-dasharray can't vary per feature, and a data expression there makes
+  // maplibre reject the whole layer.
+  map.addLayer({
+    id: 'polygons-line-hidden', type: 'line', source: 'polygons',
+    filter: ['==', ['get', '__state'], 'hidden'],
+    paint: { 'line-color': '#c9d1d9', 'line-width': 1.8, 'line-dasharray': [2, 2] }
   });
   map.on('click', 'polygons-fill', onPolygonClick);
   map.on('mouseenter', 'polygons-fill', () => map.getCanvas().style.cursor = 'pointer');
   map.on('mouseleave', 'polygons-fill', () => map.getCanvas().style.cursor = '');
+  applyStateFilter();  // keep legend show/hide choices after a basemap switch
 }
 
 map.on('load', () => {
@@ -531,9 +537,15 @@ function applyStateFilter() {
   if (!map.getLayer('polygons-fill')) return;
   // Build an ['in', ['get', '__state'], ['literal', [visible keys]]] filter
   const on = Object.keys(visibleStates).filter(k => visibleStates[k]);
-  const filter = ['in', ['get', '__state'], ['literal', on]];
-  ['polygons-fill', 'polygons-line', 'polygons-line-casing'].forEach(id => {
-    if (map.getLayer(id)) map.setFilter(id, filter);
+  const filterFor = keys => ['in', ['get', '__state'], ['literal', keys]];
+  const filters = {
+    'polygons-fill': filterFor(on),
+    'polygons-line-casing': filterFor(on),
+    'polygons-line': filterFor(on.filter(k => k !== 'hidden')),
+    'polygons-line-hidden': filterFor(on.filter(k => k === 'hidden'))
+  };
+  Object.keys(filters).forEach(id => {
+    if (map.getLayer(id)) map.setFilter(id, filters[id]);
   });
 }
 
@@ -693,7 +705,7 @@ function saveMetadata() {
     const original = INITIAL_DATA.features.find(f => f.properties.xid === currentEditXid);
     const originalMeta = original ? original.properties : {};
     const wasHidden = original ? isHiddenInApp(originalMeta) : false;
-    const geomChanged = original ? JSON.stringify(geometry) !== JSON.stringify(original.geometry) : true;
+    const geomChanged = original ? !sameGeometry(geometry, original.geometry) : true;
     const metaChanged = (
       name !== (originalMeta.name || '') ||
       document.getElementById('f-aspect').value !== (originalMeta.starting_1 || '') ||
@@ -712,7 +724,7 @@ function saveMetadata() {
   // (show, Shape__Are, ...) survive a save. Area/length are dropped once the
   // boundary moves, since they'd be stale.
   const baseProps = currentEditSnapshot ? { ...currentEditSnapshot.properties } : {};
-  if (currentEditSnapshot && JSON.stringify(geometry) !== JSON.stringify(currentEditSnapshot.geometry)) {
+  if (currentEditSnapshot && !sameGeometry(geometry, currentEditSnapshot.geometry)) {
     delete baseProps.Shape__Are;
     delete baseProps.Shape__Len;
   }
@@ -742,6 +754,12 @@ function saveMetadata() {
   refreshMap();
   saveToStorage();
   toast(stateLabel === 'new' ? 'New polygon saved' : stateLabel === 'modified' ? 'Changes saved' : 'No changes');
+}
+
+// Compare by type + coordinates only: mapbox-gl-draw hands geometry back with its
+// keys in a different order, so comparing the raw JSON always reported a change.
+function sameGeometry(a, b) {
+  return !!a && !!b && a.type === b.type && JSON.stringify(a.coordinates) === JSON.stringify(b.coordinates);
 }
 
 // Plain numbers are stored as numbers; anything else (e.g. "9950 FT.") is kept as typed.
