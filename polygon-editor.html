@@ -112,6 +112,10 @@
     border-radius: 6px; padding: 8px 10px; font-size: 13px; font-family: inherit;
   }
   dialog textarea { min-height: 50px; resize: vertical; }
+  dialog label.keep { display: flex; align-items: flex-start; gap: 10px; margin-top: 12px; padding: 10px; border: 1px solid var(--amber); border-radius: 6px; cursor: pointer; text-transform: none; letter-spacing: 0; font-size: 12px; color: inherit; }
+  dialog label.keep input { width: auto; flex: none; margin: 2px 0 0; padding: 0; }
+  dialog label.keep b { display: block; letter-spacing: 0.5px; }
+  dialog label.keep span { color: var(--muted); font-size: 11px; }
   dialog .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   dialog .actions { display: flex; gap: 8px; margin-top: 16px; justify-content: space-between; }
   dialog .actions .right { display: flex; gap: 8px; }
@@ -149,9 +153,9 @@
   <p>When done, <span class="key">Export GeoJSON</span> and email the file back to Barry.</p>
   <details open>
     <summary>👉 How to unhide a grey/dashed polygon</summary>
-    <p style="margin-top:8px">Grey/dashed polygons are in the data but <b>currently hidden</b> in the MAP-OPS app because they have no stats filled in.</p>
-    <p><b style="color:var(--amber)">To make one visible</b>: click it and fill in ANY stat field (aspect, start zone, vertical, runout, size, frequency). The polygon turns amber (modified) and will render in the app after Barry merges your edits. Even one stat is enough.</p>
-    <p>You don't have to unhide any of them — Barry's picking which paths should be shown. If you just want to add a name or correct a boundary, that's useful even without stats.</p>
+    <p style="margin-top:8px">Grey/dashed polygons are in the data but <b>currently hidden</b> in the MAP-OPS app because they have no stats filled in and are not marked KEEP PATH.</p>
+    <p><b style="color:var(--amber)">To make one visible</b>: click it, tick <b>KEEP PATH</b> and Save. The polygon turns amber (modified) and will show in the app after Barry merges your edits. No stats needed. Filling in any stat field (aspect, start zone, vertical, runout, size, return interval) also makes it visible.</p>
+    <p>You don't have to unhide any of them. If you just want to add a name or correct a boundary, that's useful even without stats.</p>
   </details>
   <details>
     <summary>Color code</summary>
@@ -195,6 +199,10 @@
   <p class="hint" id="dlg-hint">Fill in what you know. Blanks are OK.</p>
   <label>Name <span style="color:var(--red)">*</span></label>
   <input id="f-name" placeholder="e.g. BRIDAL VEIL" required />
+  <label class="keep">
+    <input id="f-keep" type="checkbox" />
+    <div><b>KEEP PATH</b><span>Show this path in the MAP-OPS app, even with no stats filled in.</span></div>
+  </label>
   <div class="row2">
     <div>
       <label>Aspect</label>
@@ -649,6 +657,8 @@ function openDialog(props) {
   document.getElementById('f-runout').value = props.distance_t || '';
   document.getElementById('f-return').value = props.return_int || '';
   document.getElementById('f-notes').value  = props.notes || '';
+  // New drawings default to kept: someone drew it because it belongs on the map.
+  document.getElementById('f-keep').checked = props.isNew ? true : props.show === true;
   document.getElementById('btn-delete').style.display = currentEditIsNew ? 'inline-block' : 'inline-block';
   dlg.show();  // non-modal — map stays interactive
 }
@@ -714,7 +724,8 @@ function saveMetadata() {
       String(document.getElementById('f-vert').value   || '') !== String(originalMeta.vertical_f || '') ||
       String(document.getElementById('f-runout').value || '') !== String(originalMeta.distance_t || '') ||
       document.getElementById('f-return').value !== (originalMeta.return_int || '') ||
-      document.getElementById('f-notes').value !== (originalMeta.notes || '')
+      document.getElementById('f-notes').value !== (originalMeta.notes || '') ||
+      document.getElementById('f-keep').checked !== (originalMeta.show === true)
     );
     if (geomChanged || metaChanged) stateLabel = 'modified';
     else stateLabel = wasHidden ? 'hidden' : 'existing';
@@ -728,6 +739,10 @@ function saveMetadata() {
     delete baseProps.Shape__Are;
     delete baseProps.Shape__Len;
   }
+
+  // KEEP PATH maps to the `show: true` flag the app's filter reads.
+  if (document.getElementById('f-keep').checked) baseProps.show = true;
+  else delete baseProps.show;
 
   const feature = {
     type: 'Feature',
